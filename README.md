@@ -1,58 +1,138 @@
 # Soflomo\Purifier
 
-[![Mantainer](https://img.shields.io/badge/mantainer-Stefano%20Torresi-green.svg)](https://github.com/stefanotorresi)
-[![Build Status](https://img.shields.io/travis/juriansluiman/Soflomo-Purifier/master.svg)](https://travis-ci.org/juriansluiman/Soflomo-Purifier)
-[![Latest Stable Version](https://poser.pugx.org/soflomo/purifier/v/stable)](https://packagist.org/packages/soflomo/purifier)
-[![License](https://img.shields.io/packagist/l/soflomo/purifier.svg)](LICENSE)
-[![Total Downloads](https://img.shields.io/packagist/dt/soflomo/purifier.svg)](https://packagist.org/packages/soflomo/purifier)
+[![CI](https://github.com/Saeven/Soflomo-Purifier/actions/workflows/ci.yml/badge.svg)](https://github.com/Saeven/Soflomo-Purifier/actions/workflows/ci.yml)
+[![Latest Stable Version](https://poser.pugx.org/saeven/zf3-purifier/v/stable)](https://packagist.org/packages/saeven/zf3-purifier)
+[![License](https://poser.pugx.org/saeven/zf3-purifier/license)](LICENSE)
+
+[HTMLPurifier](http://htmlpurifier.org/) integration for [Laminas](https://getlaminas.org/) MVC applications.
+
+It provides:
+
+- a `Laminas\Filter\FilterInterface` implementation, so you can purify input in your `Laminas\InputFilter` and form specifications;
+- a view helper to purify HTML on the fly in view scripts;
+- factories for `HTMLPurifier` and `HTMLPurifier_Config`, configurable through your application config.
+
+This package is an actively maintained fork of the original
+[juriansluiman/Soflomo-Purifier](https://github.com/juriansluiman/Soflomo-Purifier), which is no longer maintained.
+The `Soflomo\Purifier` namespace is unchanged, so it is a drop-in replacement.
 
 
-Soflomo\Purifier is the [HTMLPurifier](http://htmlpurifier.org/) integration for Zend Framework 2.
+## Requirements
 
-It provides a `Laminas\Filter\FilterInterface` implementation so you can use HTMLPurifier within your `Laminas\InputFilter` classes.
-Furthermore, a view helper is provided to help purifying html on the fly in view scripts.
+- PHP 7.4, 8.0, 8.1, 8.2, 8.3 or 8.4
+- `ezyang/htmlpurifier` ^4.19
+- `laminas/laminas-filter` ^2.13
+- `laminas/laminas-servicemanager` ^3.10, `laminas/laminas-modulemanager` and `laminas/laminas-view` when used as an MVC module
 
 
 ## Installation
 
-You can install `Soflomo\Purifier` through Composer
 ```shell
-$: composer require soflomo/purifier
+composer require saeven/zf3-purifier
 ```
 
-To enable the module in your ZF2 application, add an entry `Soflomo\Purifier` to the list of enabled modules in `config/application.config.php`.
+If you use [laminas-component-installer](https://docs.laminas.dev/laminas-component-installer/), the module is registered for you.
+Otherwise, add `Soflomo\Purifier` to the list of modules in `config/modules.config.php` (or `config/application.config.php`).
 
 
 ## Usage
 
-In your input filter configuration, use the `htmlpurifier` as `name` in your filter spec.
+`Soflomo\Purifier\PurifierFilter` is a regular Laminas filter. It is registered with the `FilterManager` under its
+FQCN and under the `htmlpurifier` alias, so you can use it anywhere you would use `StringTrim`, `StripTags` and friends.
 
-An example `Form`:
+Scalar values are cast to string and purified; any other value (such as `null` or an array) is returned untouched.
+
+### In a form's input filter
+
+Attach the filter to an `Input`'s filter chain, then give the form the `InputFilter`:
 
 ```php
-class MyForm extends Laminas\Form\Form implements Laminas\InputFilter\InputFilterProviderInterface
+use Laminas\Filter\FilterPluginManager;
+use Laminas\Filter\StringTrim;
+use Laminas\Form\Element\Textarea;
+use Laminas\Form\Form;
+use Laminas\InputFilter\Input;
+use Laminas\InputFilter\InputFilter;
+use Soflomo\Purifier\PurifierFilter;
+
+final class ArticleForm extends Form
 {
-    public function init()
+    public function __construct(FilterPluginManager $filters)
+    {
+        parent::__construct('article');
+
+        $this->add([
+            'type'    => Textarea::class,
+            'name'    => 'body',
+            'options' => ['label' => 'Body'],
+        ]);
+
+        $body = new Input('body');
+        $body->setRequired(true);
+        $body->getFilterChain()
+            ->attach(new StringTrim())
+            ->attach($filters->get(PurifierFilter::class));
+
+        $inputFilter = new InputFilter();
+        $inputFilter->add($body);
+
+        $this->setInputFilter($inputFilter);
+    }
+}
+
+// in a factory: new ArticleForm($container->get('FilterManager'));
+
+$form->setData(['body' => '<p>Hello <script>alert(1)</script>world</p>']);
+if ($form->isValid()) {
+    $form->getData()['body']; // '<p>Hello world</p>'
+}
+```
+
+Pulling the filter from the `FilterManager` gives you an instance built on the shared `HTMLPurifier` service, configured
+from your [global configuration](#global-configuration). To pass [per-instance options](#per-instance-configuration),
+use `$filters->build(PurifierFilter::class, ['purifier_config' => [...]])`.
+
+You can also create the filter yourself, without the service manager:
+
+```php
+$body->getFilterChain()->attach(new PurifierFilter(new HTMLPurifier()));
+
+// or with per-instance HTMLPurifier configuration
+$body->getFilterChain()->attach(new PurifierFilter(new HTMLPurifier(), [
+    'purifier_config' => ['HTML.AllowedElements' => 'p, a, strong, em'],
+]));
+```
+
+### In an input filter specification
+
+When forms and input filters are configured with array specifications, use `htmlpurifier` (or
+`PurifierFilter::class`) as the filter `name`.
+
+A `Form` implementing `InputFilterProviderInterface`:
+
+```php
+use Laminas\Form\Form;
+use Laminas\InputFilter\InputFilterProviderInterface;
+
+final class MyForm extends Form implements InputFilterProviderInterface
+{
+    public function init(): void
     {
         $this->add([
-            'name'    => 'text',
-            'options' => [
-                'label' => 'Text'
-            ],
-            'attributes' => [
-                'type' => 'textarea',
-            ],
+            'name'       => 'text',
+            'options'    => ['label' => 'Text'],
+            'attributes' => ['type' => 'textarea'],
         ]);
     }
 
-    public function getInputFilterSpecification()
+    public function getInputFilterSpecification(): array
     {
         return [
-            'text'  => [
+            'text' => [
                 'required' => true,
                 'filters'  => [
-                    [ 'name' => 'stringtrim' ],
-                    [ 'name' => 'htmlpurifier' ],
+                    ['name' => 'stringtrim'],
+                    ['name' => 'htmlpurifier'],
                 ],
             ],
         ];
@@ -63,26 +143,28 @@ class MyForm extends Laminas\Form\Form implements Laminas\InputFilter\InputFilte
 or an `InputFilter`:
 
 ```php
-class MyInputFilter extends Laminas\InputFilter\InputFilter
+use Laminas\InputFilter\InputFilter;
+
+final class MyInputFilter extends InputFilter
 {
-    public function init()
+    public function init(): void
     {
         $this->add([
             'name'     => 'text',
             'required' => true,
             'filters'  => [
-                [ 'name' => 'stringtrim' ],
-                [ 'name' => 'htmlpurifier' ],
+                ['name' => 'stringtrim'],
+                ['name' => 'htmlpurifier'],
             ],
         ]);
     }
 }
 ```
 
-Alternatively, you can use the FQCN `Soflomo\Purifier\PurifierFilter` in place of the `htmlpurifier` alias.
-
-If you're pulling the consumers from their respective plugin managers, this should work out-of-the-box.
+If you pull these from their plugin managers (`FormElementManager` and `InputFilterManager`), this works out of the box.
 If not, please read [how to inject the filter plugin manager](#injecting-the-filtermanager).
+
+### In view scripts
 
 If for some reason you want to use the filter in your view templates, you also have a view helper available.
 Please be aware that HTMLPurifier is not a very fast library and as such, filtering on every request can be a significant performance bottleneck. Be advised to use a caching mechanism to cache the output of the filtered html. The view helper is available under the key `htmlPurifier`:
@@ -100,11 +182,11 @@ And there is a shorthand available too:
 
 ### Configuring HTMLPurifier
 
-HTMLPurifier use the class `HTMLPurifier_Config` to configure its rules. Most configuration rules are based on a key/value pair: `$config->set('HTML.Doctype', 'HTML 4.01 Transitional')`.
+HTMLPurifier uses the class `HTMLPurifier_Config` to configure its rules. Most configuration rules are based on a key/value pair: `$config->set('HTML.Doctype', 'HTML 4.01 Transitional')`.
 
 #### Global configuration
 
-The `HTMLPurifier_Config` key/value storege is exposed by **Soflomo\Purifier** as an associative array into the ZF2 configuration, so you can customize the default `HTMLPurifier_Config` instance like this:
+The `HTMLPurifier_Config` key/value storage is exposed by **Soflomo\Purifier** as an associative array in your application configuration, so you can customize the default `HTMLPurifier_Config` instance like this:
 
 ```php
 return [
@@ -141,6 +223,13 @@ This will add a `HTMLPurifier_AttrDef_Enum` definition for the `target` attribut
 Note that an arbitrary value for the `HTML.DefinitionID` config key is required to correctly load the definition.
 
 Definitions can also be set under the `definitions` key in the `config` array. These will override the key in the `soflomo_purifier` array.
+
+Each method can be given either a single invocation (`'addAttribute' => ['a', 'target', 'Text']`) or a list of invocations
+(`'addAttribute' => [['a', 'target', 'Text'], ['span', 'foo', 'Bool']]`), with any number of arguments
+(for example `'addElement' => ['section', 'Block', 'Flow', 'Common']`).
+
+When a definition cache is configured (e.g. `Cache.SerializerPath`) and the definition is already cached, the cached
+definition is used and the `definitions` are not re-applied. Change `HTML.DefinitionID` (or `HTML.DefinitionRev`) when you change your definitions.
 
 #### Per-instance configuration
 
@@ -223,4 +312,29 @@ return [
 ];
 ```
 
-**Note:** The standalone generator script requires HTMLPurifier to be installed either with version `<4.7.0` or with Composer `--prefer-source` flag, because since that version the maintenance tools were removed from the archive (see [htmlpurifier #65](https://github.com/ezyang/htmlpurifier/pull/65)).
+**Note:** HTMLPurifier's maintenance scripts are not included in its dist archive, so the generator needs HTMLPurifier installed from source:
+
+```shell
+composer reinstall ezyang/htmlpurifier --prefer-source
+vendor/bin/purifier-generate-standalone
+```
+
+
+## Development
+
+```shell
+composer install
+composer test           # PHPUnit
+composer test-coverage  # PHPUnit with coverage (requires Xdebug or PCOV); CI requires 100% line coverage
+composer cs             # Laminas coding standard (phpcs); `composer csfix` fixes what it can
+composer stan           # PHPStan
+composer check          # all of the above
+```
+
+GitHub Actions runs the test suite against PHP 7.4 to 8.4, with both the lowest and highest allowed dependency versions,
+on every push and pull request.
+
+
+## License
+
+BSD-3-Clause. See [LICENSE](LICENSE).

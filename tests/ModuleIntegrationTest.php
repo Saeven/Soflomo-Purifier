@@ -1,114 +1,123 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier\Test;
 
 use HTMLPurifier;
 use HTMLPurifier_Config;
-use PHPUnit_Framework_TestCase as TestCase;
-use Soflomo\Purifier;
 use Laminas\InputFilter\InputFilter;
 use Laminas\Mvc\Application;
-use Laminas\ServiceManager\ServiceManager;
+use PHPUnit\Framework\TestCase;
+use Soflomo\Purifier\Module;
+use Soflomo\Purifier\PurifierFilter;
+use Soflomo\Purifier\PurifierViewHelper;
 
-class ModuleIntegrationTest extends TestCase
+/**
+ * @covers \Soflomo\Purifier\Module
+ * @covers \Soflomo\Purifier\Factory\HtmlPurifierConfigFactory
+ * @covers \Soflomo\Purifier\Factory\HtmlPurifierFactory
+ * @covers \Soflomo\Purifier\Factory\PurifierFilterFactory
+ * @covers \Soflomo\Purifier\Factory\PurifierViewHelperFactory
+ * @covers \Soflomo\Purifier\PurifierFilter
+ * @covers \Soflomo\Purifier\PurifierViewHelper
+ */
+final class ModuleIntegrationTest extends TestCase
 {
-    /**
-     * @var array
-     */
-    protected $appConfig;
+    private Application $application;
 
-    protected function setUp()
+    protected function setUp(): void
     {
-        $this->serviceManager = new ServiceManager();
-        $this->appConfig = [
-            'modules' => [
-                'Soflomo\Purifier',
+        $this->application = Application::init([
+            'modules'                 => [
                 'Laminas\Router',
                 'Laminas\Filter',
                 'Laminas\InputFilter',
+                'Soflomo\Purifier',
             ],
             'module_listener_options' => [],
-        ];
+        ]);
     }
 
-    public function testCanLoadModule()
+    public function testModuleIsLoaded(): void
     {
-        $app = Application::init($this->appConfig);
-        $loadedModules = $app->getServiceManager()->get('ModuleManager')->getLoadedModules();
-        $this->assertArrayHasKey('Soflomo\Purifier', $loadedModules);
-        $this->assertInstanceOf(Purifier\Module::class, $loadedModules['Soflomo\Purifier']);
+        $loadedModules = $this->application->getServiceManager()->get('ModuleManager')->getLoadedModules();
+
+        self::assertArrayHasKey('Soflomo\Purifier', $loadedModules);
+        self::assertInstanceOf(Module::class, $loadedModules['Soflomo\Purifier']);
     }
 
-    public function testServicesAreRegistered()
+    public function testModuleConfigProvidesStandaloneDefaults(): void
     {
-        $app = Application::init($this->appConfig);
-        $serviceManager = $app->getServiceManager();
+        $config = (new Module())->getConfig();
 
-        $this->assertTrue($serviceManager->has(HTMLPurifier_Config::class));
-        $this->assertTrue($serviceManager->has(HTMLPurifier::class));
-
-        $htmlPurifierConfig = $serviceManager->get(HTMLPurifier_Config::class);
-        $this->assertInstanceOf(HTMLPurifier_Config::class, $htmlPurifierConfig);
-
-        $htmlPurifier = $serviceManager->get(HTMLPurifier::class);
-        $this->assertInstanceOf(HTMLPurifier::class, $htmlPurifier);
+        self::assertFalse($config['soflomo_purifier']['standalone']);
+        self::assertSame(
+            'vendor/ezyang/htmlpurifier/library/HTMLPurifier.standalone.php',
+            $config['soflomo_purifier']['standalone_path']
+        );
     }
 
-    public function testFilterIsRegistered()
+    public function testServicesAreRegistered(): void
     {
-        $app = Application::init($this->appConfig);
-        $filterManager = $app->getServiceManager()->get('FilterManager');
+        $serviceManager = $this->application->getServiceManager();
 
-        $this->assertTrue($filterManager->has(Purifier\PurifierFilter::class));
-        $this->assertTrue($filterManager->has(Purifier\PurifierFilter::ALIAS));
-
-        $purifierFilter = $filterManager->get(Purifier\PurifierFilter::class);
-
-        $this->assertInstanceOf(Purifier\PurifierFilter::class, $purifierFilter);
-        $this->assertEquals($purifierFilter, $filterManager->get(Purifier\PurifierFilter::ALIAS));
+        self::assertTrue($serviceManager->has(HTMLPurifier_Config::class));
+        self::assertTrue($serviceManager->has(HTMLPurifier::class));
+        self::assertInstanceOf(HTMLPurifier_Config::class, $serviceManager->get(HTMLPurifier_Config::class));
+        self::assertInstanceOf(HTMLPurifier::class, $serviceManager->get(HTMLPurifier::class));
     }
 
-    public function testViewHelperIsRegistered()
+    public function testFilterIsRegistered(): void
     {
-        $app = Application::init($this->appConfig);
-        $viewHelperManager = $app->getServiceManager()->get('ViewHelperManager');
+        $filterManager = $this->application->getServiceManager()->get('FilterManager');
 
-        $this->assertTrue($viewHelperManager->has(Purifier\PurifierViewHelper::class));
-        $this->assertTrue($viewHelperManager->has(Purifier\PurifierViewHelper::ALIAS));
+        self::assertTrue($filterManager->has(PurifierFilter::class));
+        self::assertTrue($filterManager->has(PurifierFilter::ALIAS));
 
-        $purifierViewHelper = $viewHelperManager->get(Purifier\PurifierViewHelper::class);
-
-        $this->assertInstanceOf(Purifier\PurifierViewHelper::class, $purifierViewHelper);
-        $this->assertEquals($purifierViewHelper, $viewHelperManager->get(Purifier\PurifierViewHelper::ALIAS));
+        $filter = $filterManager->get(PurifierFilter::class);
+        self::assertInstanceOf(PurifierFilter::class, $filter);
+        self::assertEquals($filter, $filterManager->get(PurifierFilter::ALIAS));
+        self::assertSame('<p>ok</p>', $filter->filter('<p>ok<script>alert(1)</script></p>'));
     }
 
-    public function testFilterConfigCanBeInitializedByLaminasInputFilterFactory()
+    public function testViewHelperIsRegistered(): void
     {
-        $app = Application::init($this->appConfig);
+        $viewHelperManager = $this->application->getServiceManager()->get('ViewHelperManager');
+
+        self::assertTrue($viewHelperManager->has(PurifierViewHelper::class));
+        self::assertTrue($viewHelperManager->has(PurifierViewHelper::ALIAS));
+
+        $helper = $viewHelperManager->get(PurifierViewHelper::class);
+        self::assertInstanceOf(PurifierViewHelper::class, $helper);
+        self::assertEquals($helper, $viewHelperManager->get(PurifierViewHelper::ALIAS));
+        self::assertSame('<b>ok</b>', $helper('<b>ok</b><script>alert(1)</script>'));
+    }
+
+    public function testFilterOptionsArePassedThroughTheInputFilterFactory(): void
+    {
         $inputFilter = new InputFilter();
-        $app->getServiceManager()->get('InputFilterManager')->populateFactory($inputFilter, null);
+        $this->application->getServiceManager()->get('InputFilterManager')->populateFactory($inputFilter);
 
         $config = ['HTML.AllowedElements' => 'a'];
 
         $inputFilter->add([
-            'name' => 'test',
+            'name'    => 'test',
             'filters' => [
                 [
-                    'name' => 'htmlpurifier',
-                    'options' => [
-                        'purifier_config' => $config,
-                    ],
+                    'name'    => PurifierFilter::ALIAS,
+                    'options' => ['purifier_config' => $config],
                 ],
             ],
         ]);
 
-        /** @var Purifier\PurifierFilter $filter */
         $filter = $inputFilter->get('test')->getFilterChain()->getFilters()->top();
 
-        $this->assertInstanceOf(Purifier\PurifierFilter::class, $filter);
-        $this->assertEquals($config, $filter->getPurifierConfig());
+        self::assertInstanceOf(PurifierFilter::class, $filter);
+        self::assertSame($config, $filter->getPurifierConfig());
+
+        $inputFilter->setData(['test' => '<p><a>foo</a></p>']);
+        self::assertTrue($inputFilter->isValid());
+        self::assertSame('<a>foo</a>', $inputFilter->getValue('test'));
     }
 }

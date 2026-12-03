@@ -1,54 +1,46 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier\Test;
 
+use ArrayIterator;
 use HTMLPurifier;
-use PHPUnit_Framework_MockObject_MockObject as MockObject;
-use PHPUnit_Framework_TestCase as TestCase;
+use PHPUnit\Framework\TestCase;
 use Soflomo\Purifier\PurifierFilter;
+use stdClass;
 
-class PurifierFilterTest extends TestCase
+/**
+ * @covers \Soflomo\Purifier\PurifierFilter
+ * @covers \Soflomo\Purifier\Factory\HtmlPurifierConfigFactory
+ */
+final class PurifierFilterTest extends TestCase
 {
-    /**
-     * @var HTMLPurifier|MockObject
-     */
-    private $htmlPurifier;
+    private PurifierFilter $filter;
 
-    /**
-     * @var PurifierFilter
-     */
-    private $filter;
-
-    public function setUp()
+    protected function setUp(): void
     {
-        $this->htmlPurifier = new HTMLPurifier();
-        $this->filter       = new PurifierFilter($this->htmlPurifier);
+        $this->filter = new PurifierFilter(new HTMLPurifier());
     }
 
-    public function testFilterWithCustomConfig()
+    public function testFilterWithDefaultConfig(): void
     {
-        $value = '<p><a>fo<script>alert();</script>obar</a></p>';
-
-        $this->assertSame('<p><a>foobar</a></p>', $this->filter->filter($value));
-
-        $this->filter->setPurifierConfig([
-            'HTML.AllowedElements' => 'a',
-        ]);
-
-        $this->assertSame('<a>foobar</a>', $this->filter->filter($value));
+        self::assertSame([], $this->filter->getPurifierConfig());
+        self::assertSame(
+            '<p><a>foobar</a></p>',
+            $this->filter->filter('<p><a>fo<script>alert();</script>obar</a></p>')
+        );
     }
 
-    public function testOptionsCanBeInitializedWithConstructor()
+    public function testFilterWithCustomConfig(): void
     {
-        $options = [ 'purifier_config' => [ 'HTML.AllowedElements' => 'a' ] ];
-        $filter  = new PurifierFilter($this->htmlPurifier, $options);
-        $this->assertEquals($options, $filter->getOptions());
+        $this->filter->setPurifierConfig(['HTML.AllowedElements' => 'a']);
+
+        self::assertSame(['HTML.AllowedElements' => 'a'], $this->filter->getPurifierConfig());
+        self::assertSame('<a>foobar</a>', $this->filter->filter('<p><a>fo<script>alert();</script>obar</a></p>'));
     }
 
-    public function testFilterWithCustomDefinitions()
+    public function testFilterWithCustomDefinitions(): void
     {
         $this->filter->setPurifierConfig([
             'HTML.DefinitionID'    => 'custom definitions',
@@ -56,12 +48,61 @@ class PurifierFilterTest extends TestCase
             'definitions'          => [
                 'HTML' => [
                     'addAttribute' => [
-                        [ 'span', 'foo', 'Text' ],
+                        ['span', 'foo', 'Text'],
                     ],
                 ],
             ],
         ]);
 
-        $this->assertSame('<span foo="bar"></span>', $this->filter->filter('<span foo="bar"></span>'));
+        self::assertSame('<span foo="bar"></span>', $this->filter->filter('<span foo="bar"></span>'));
+    }
+
+    public function testOptionsCanBeInitializedWithConstructor(): void
+    {
+        $options = ['purifier_config' => ['HTML.AllowedElements' => 'a']];
+        $filter  = new PurifierFilter(new HTMLPurifier(), $options);
+
+        self::assertSame($options, $filter->getOptions());
+        self::assertSame($options['purifier_config'], $filter->getPurifierConfig());
+    }
+
+    public function testOptionsCanBeInitializedWithTraversable(): void
+    {
+        $options = ['purifier_config' => ['HTML.AllowedElements' => 'a']];
+        $filter  = new PurifierFilter(new HTMLPurifier(), new ArrayIterator($options));
+
+        self::assertSame($options['purifier_config'], $filter->getPurifierConfig());
+    }
+
+    public function testEmptyOptionsKeepDefaults(): void
+    {
+        $filter = new PurifierFilter(new HTMLPurifier(), []);
+
+        self::assertSame(['purifier_config' => []], $filter->getOptions());
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function nonScalarValues(): iterable
+    {
+        yield 'null' => [null];
+        yield 'array' => [['<script>x</script>']];
+        yield 'object' => [new stdClass()];
+    }
+
+    /**
+     * @dataProvider nonScalarValues
+     * @param mixed $value
+     */
+    public function testNonScalarValuesAreReturnedUntouched($value): void
+    {
+        self::assertSame($value, $this->filter->filter($value));
+    }
+
+    public function testScalarValuesAreCastToString(): void
+    {
+        self::assertSame('42', $this->filter->filter(42));
+        self::assertSame('1.5', $this->filter->filter(1.5));
     }
 }

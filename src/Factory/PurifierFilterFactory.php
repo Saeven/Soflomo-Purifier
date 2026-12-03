@@ -1,20 +1,23 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier\Factory;
 
-use Interop\Container\ContainerInterface;
+use HTMLPurifier;
+use Psr\Container\ContainerInterface;
 use Soflomo\Purifier\PurifierFilter;
-use Laminas\ServiceManager\Factory\FactoryInterface;
 
-class PurifierFilterFactory implements FactoryInterface
+class PurifierFilterFactory
 {
-    public function __invoke(ContainerInterface $container, $requestedName, array $options = null)
-    {
-        $htmlPurifier = $container->get('HTMLPurifier');
-
-        return new PurifierFilter($htmlPurifier, $options);
+    /**
+     * @param array<string, mixed>|null $options
+     */
+    public function __invoke(
+        ContainerInterface $container,
+        string $requestedName = PurifierFilter::class,
+        ?array $options = null
+    ): PurifierFilter {
+        return new PurifierFilter($container->get(HTMLPurifier::class), $options);
     }
 }

@@ -1,7 +1,6 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier;
 
@@ -10,11 +9,9 @@ use Laminas\View\Helper\AbstractHelper;
 
 class PurifierViewHelper extends AbstractHelper
 {
-    const ALIAS = 'htmlPurifier';
+    public const ALIAS = 'htmlPurifier';
 
-    /**
-     * @var HTMLPurifier
-     */
+    /** @var HTMLPurifier */
     protected $purifier;
 
     public function __construct(HTMLPurifier $purifier)
@@ -22,7 +19,10 @@ class PurifierViewHelper extends AbstractHelper
         $this->purifier = $purifier;
     }
 
-    public function __invoke($html = null)
+    /**
+     * @return self|string
+     */
+    public function __invoke(?string $html = null)
     {
         if (null === $html) {
             return $this;
@@ -31,7 +31,7 @@ class PurifierViewHelper extends AbstractHelper
         return $this->purify($html);
     }
 
-    public function purify($html)
+    public function purify(string $html): string
     {
         return $this->purifier->purify($html);
     }

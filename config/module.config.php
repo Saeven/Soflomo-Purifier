@@ -1,7 +1,6 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier;
 
@@ -10,31 +9,28 @@ use HTMLPurifier_Config;
 
 return [
     'soflomo_purifier' => [
-        'standalone' => false,
+        'standalone'      => false,
         'standalone_path' => 'vendor/ezyang/htmlpurifier/library/HTMLPurifier.standalone.php',
     ],
-
-    'service_manager' => [
+    'service_manager'  => [
         'factories' => [
-            HTMLPurifier::class => Factory\HtmlPurifierFactory::class,
+            HTMLPurifier::class        => Factory\HtmlPurifierFactory::class,
             HTMLPurifier_Config::class => Factory\HtmlPurifierConfigFactory::class,
         ],
     ],
-
-    'filters' => [
+    'filters'          => [
         'factories' => [
             PurifierFilter::class => Factory\PurifierFilterFactory::class,
         ],
-        'aliases' => [
+        'aliases'   => [
             PurifierFilter::ALIAS => PurifierFilter::class,
         ],
     ],
-
-    'view_helpers' => [
+    'view_helpers'     => [
         'factories' => [
             PurifierViewHelper::class => Factory\PurifierViewHelperFactory::class,
         ],
-        'aliases' => [
+        'aliases'   => [
             PurifierViewHelper::ALIAS => PurifierViewHelper::class,
         ],
     ],

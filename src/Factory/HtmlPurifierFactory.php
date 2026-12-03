@@ -1,24 +1,17 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier\Factory;
 
 use HTMLPurifier;
 use HTMLPurifier_Config;
-use Laminas\ServiceManager\ServiceLocatorInterface;
+use Psr\Container\ContainerInterface;
 
 class HtmlPurifierFactory
 {
-    /**
-     * {@inheritdocs}
-     */
-    public function __invoke(ServiceLocatorInterface $serviceLocator)
+    public function __invoke(ContainerInterface $container): HTMLPurifier
     {
-        $purifierConfig = $serviceLocator->get(HTMLPurifier_Config::class);
-        $purifier = new HTMLPurifier($purifierConfig);
-
-        return $purifier;
+        return new HTMLPurifier($container->get(HTMLPurifier_Config::class));
     }
 }

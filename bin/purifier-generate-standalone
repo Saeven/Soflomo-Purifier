@@ -1,9 +1,27 @@
 #!/usr/bin/env php
 <?php
+
 /**
- * @license See the file LICENSE for copying permission.
+ * Proxy to HTMLPurifier's maintenance/generate-standalone.php.
+ *
+ * The maintenance scripts are not part of HTMLPurifier's dist archive; install
+ * ezyang/htmlpurifier with `composer install --prefer-source` to make them available.
  */
 
+declare(strict_types=1);
 
-// Proxy to the maintenance/generate-standalone.php in HTMLPurifier's composer directory
-include(__DIR__ . '/../../../ezyang/htmlpurifier/maintenance/generate-standalone.php');
+$candidates = [
+    __DIR__ . '/../../../ezyang/htmlpurifier/maintenance/generate-standalone.php', // installed as a dependency
+    __DIR__ . '/../vendor/ezyang/htmlpurifier/maintenance/generate-standalone.php', // inside this repository
+];
+
+foreach ($candidates as $script) {
+    if (is_file($script)) {
+        require $script;
+        exit(0);
+    }
+}
+
+fwrite(STDERR, "HTMLPurifier's maintenance/generate-standalone.php was not found.\n"
+    . "Reinstall it from source: composer reinstall ezyang/htmlpurifier --prefer-source\n");
+exit(1);

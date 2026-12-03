@@ -1,17 +1,17 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier;
 
-use Laminas\ModuleManager\Feature;
-
-class Module implements Feature\ConfigProviderInterface
+class Module
 {
-    const VERSION = '1.0.3-dev';
+    public const VERSION = '2.0.0-dev';
 
-    public function getConfig()
+    /**
+     * @return array<string, mixed>
+     */
+    public function getConfig(): array
     {
         return include __DIR__ . '/../config/module.config.php';
     }
