@@ -37,34 +37,102 @@ Otherwise, add `Soflomo\Purifier` to the list of modules in `config/modules.conf
 
 ## Usage
 
-In your input filter configuration, use the `htmlpurifier` as `name` in your filter spec.
+`Soflomo\Purifier\PurifierFilter` is a regular Laminas filter. It is registered with the `FilterManager` under its
+FQCN and under the `htmlpurifier` alias, so you can use it anywhere you would use `StringTrim`, `StripTags` and friends.
 
-An example `Form`:
+Scalar values are cast to string and purified; any other value (such as `null` or an array) is returned untouched.
+
+### In a form's input filter
+
+Attach the filter to an `Input`'s filter chain, then give the form the `InputFilter`:
 
 ```php
-class MyForm extends Laminas\Form\Form implements Laminas\InputFilter\InputFilterProviderInterface
+use Laminas\Filter\FilterPluginManager;
+use Laminas\Filter\StringTrim;
+use Laminas\Form\Element\Textarea;
+use Laminas\Form\Form;
+use Laminas\InputFilter\Input;
+use Laminas\InputFilter\InputFilter;
+use Soflomo\Purifier\PurifierFilter;
+
+final class ArticleForm extends Form
 {
-    public function init()
+    public function __construct(FilterPluginManager $filters)
+    {
+        parent::__construct('article');
+
+        $this->add([
+            'type'    => Textarea::class,
+            'name'    => 'body',
+            'options' => ['label' => 'Body'],
+        ]);
+
+        $body = new Input('body');
+        $body->setRequired(true);
+        $body->getFilterChain()
+            ->attach(new StringTrim())
+            ->attach($filters->get(PurifierFilter::class));
+
+        $inputFilter = new InputFilter();
+        $inputFilter->add($body);
+
+        $this->setInputFilter($inputFilter);
+    }
+}
+
+// in a factory: new ArticleForm($container->get('FilterManager'));
+
+$form->setData(['body' => '<p>Hello <script>alert(1)</script>world</p>']);
+if ($form->isValid()) {
+    $form->getData()['body']; // '<p>Hello world</p>'
+}
+```
+
+Pulling the filter from the `FilterManager` gives you an instance built on the shared `HTMLPurifier` service, configured
+from your [global configuration](#global-configuration). To pass [per-instance options](#per-instance-configuration),
+use `$filters->build(PurifierFilter::class, ['purifier_config' => [...]])`.
+
+You can also create the filter yourself, without the service manager:
+
+```php
+$body->getFilterChain()->attach(new PurifierFilter(new HTMLPurifier()));
+
+// or with per-instance HTMLPurifier configuration
+$body->getFilterChain()->attach(new PurifierFilter(new HTMLPurifier(), [
+    'purifier_config' => ['HTML.AllowedElements' => 'p, a, strong, em'],
+]));
+```
+
+### In an input filter specification
+
+When forms and input filters are configured with array specifications, use `htmlpurifier` (or
+`PurifierFilter::class`) as the filter `name`.
+
+A `Form` implementing `InputFilterProviderInterface`:
+
+```php
+use Laminas\Form\Form;
+use Laminas\InputFilter\InputFilterProviderInterface;
+
+final class MyForm extends Form implements InputFilterProviderInterface
+{
+    public function init(): void
     {
         $this->add([
-            'name'    => 'text',
-            'options' => [
-                'label' => 'Text'
-            ],
-            'attributes' => [
-                'type' => 'textarea',
-            ],
+            'name'       => 'text',
+            'options'    => ['label' => 'Text'],
+            'attributes' => ['type' => 'textarea'],
         ]);
     }
 
-    public function getInputFilterSpecification()
+    public function getInputFilterSpecification(): array
     {
         return [
-            'text'  => [
+            'text' => [
                 'required' => true,
                 'filters'  => [
-                    [ 'name' => 'stringtrim' ],
-                    [ 'name' => 'htmlpurifier' ],
+                    ['name' => 'stringtrim'],
+                    ['name' => 'htmlpurifier'],
                 ],
             ],
         ];
@@ -75,28 +143,28 @@ class MyForm extends Laminas\Form\Form implements Laminas\InputFilter\InputFilte
 or an `InputFilter`:
 
 ```php
-class MyInputFilter extends Laminas\InputFilter\InputFilter
+use Laminas\InputFilter\InputFilter;
+
+final class MyInputFilter extends InputFilter
 {
-    public function init()
+    public function init(): void
     {
         $this->add([
             'name'     => 'text',
             'required' => true,
             'filters'  => [
-                [ 'name' => 'stringtrim' ],
-                [ 'name' => 'htmlpurifier' ],
+                ['name' => 'stringtrim'],
+                ['name' => 'htmlpurifier'],
             ],
         ]);
     }
 }
 ```
 
-Alternatively, you can use the FQCN `Soflomo\Purifier\PurifierFilter` in place of the `htmlpurifier` alias.
-
-Scalar values are cast to string and purified; any other value (such as `null` or an array) is returned untouched.
-
-If you're pulling the consumers from their respective plugin managers, this should work out-of-the-box.
+If you pull these from their plugin managers (`FormElementManager` and `InputFilterManager`), this works out of the box.
 If not, please read [how to inject the filter plugin manager](#injecting-the-filtermanager).
+
+### In view scripts
 
 If for some reason you want to use the filter in your view templates, you also have a view helper available.
 Please be aware that HTMLPurifier is not a very fast library and as such, filtering on every request can be a significant performance bottleneck. Be advised to use a caching mechanism to cache the output of the filtered html. The view helper is available under the key `htmlPurifier`:
