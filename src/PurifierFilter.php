@@ -1,75 +1,77 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier;
 
 use HTMLPurifier;
+use Laminas\Filter\AbstractFilter;
 use Soflomo\Purifier\Factory\HtmlPurifierConfigFactory;
 use Traversable;
-use Laminas\Filter\AbstractFilter;
-use Laminas\Filter\FilterInterface;
 
-class PurifierFilter extends AbstractFilter implements FilterInterface
+use function is_scalar;
+
+/**
+ * @extends AbstractFilter<array{purifier_config: array<string, mixed>}>
+ */
+class PurifierFilter extends AbstractFilter
 {
-    const ALIAS = 'htmlpurifier';
+    public const ALIAS = 'htmlpurifier';
 
-    /**
-     * @var HTMLPurifier
-     */
+    /** @var HTMLPurifier */
     protected $purifier;
 
-    /**
-     * @var array
-     */
+    /** @var array{purifier_config: array<string, mixed>} */
     protected $options = [
         'purifier_config' => [],
     ];
 
     /**
-     * PurifierFilter constructor.
-     *
-     * @param HTMLPurifier      $purifier
-     * @param array|Traversable $options
+     * @param array<string, mixed>|Traversable<string, mixed>|null $options
      */
-    public function __construct(HTMLPurifier $purifier, $options = [])
+    public function __construct(HTMLPurifier $purifier, ?iterable $options = null)
     {
         $this->purifier = $purifier;
 
-        if (!empty($options)) {
+        if (! empty($options)) {
             $this->setOptions($options);
         }
     }
 
     /**
-     * {@inheritdocs}
+     * Purify scalar input; any other value (null, arrays, objects) is returned untouched.
+     *
+     * @param mixed $value
+     * @return mixed
      */
     public function filter($value)
     {
+        if (! is_scalar($value)) {
+            return $value;
+        }
+
+        $value       = (string) $value;
         $configArray = $this->getPurifierConfig();
 
         if (empty($configArray)) {
             return $this->purifier->purify($value);
         }
 
-        $purifierConfig = HtmlPurifierConfigFactory::createConfig($configArray);
-
-        return $this->purifier->purify($value, $purifierConfig);
+        return $this->purifier->purify($value, HtmlPurifierConfigFactory::createConfig($configArray));
     }
 
     /**
-     * @return array
+     * @return array<string, mixed>
      */
-    public function getPurifierConfig()
+    public function getPurifierConfig(): array
     {
         return $this->options['purifier_config'];
     }
 
     /**
-     * @param array $config
+     * @param array<string, mixed> $config
      */
-    public function setPurifierConfig(array $config)
+    public function setPurifierConfig(array $config): void
     {
         $this->options['purifier_config'] = $config;
     }

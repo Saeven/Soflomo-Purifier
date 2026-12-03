@@ -1,2 +1,10 @@
 /vendor
+/build
 phpunit.xml
+phpcs.xml
+phpstan.neon
+.phpunit.cache
+.phpunit.result.cache
+.phpcs-cache
+.idea/
+composer.lock

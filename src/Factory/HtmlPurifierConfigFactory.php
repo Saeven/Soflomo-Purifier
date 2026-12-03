@@ -1,67 +1,65 @@
 <?php
-/**
- * @license See the file LICENSE for copying permission.
- */
+
+declare(strict_types=1);
 
 namespace Soflomo\Purifier\Factory;
 
 use HTMLPurifier_Config;
 use HTMLPurifier_Exception;
+use Psr\Container\ContainerInterface;
 use RuntimeException;
-use Laminas\ServiceManager\ServiceLocatorInterface;
+
+use function array_values;
+use function file_exists;
+use function is_array;
 
 class HtmlPurifierConfigFactory
 {
-    public function __invoke(ServiceLocatorInterface $serviceLocator)
+    public function __invoke(ContainerInterface $container): HTMLPurifier_Config
     {
-        $configService = $serviceLocator->get('config');
-        $moduleConfig = isset($configService['soflomo_purifier']) ? $configService['soflomo_purifier'] : [];
+        $configService = $container->has('config') ? $container->get('config') : [];
+        $moduleConfig  = $configService['soflomo_purifier'] ?? [];
 
-        if ($moduleConfig['standalone']) {
-            if (!file_exists($moduleConfig['standalone_path'])) {
+        if (! empty($moduleConfig['standalone'])) {
+            $standalonePath = $moduleConfig['standalone_path'] ?? '';
+            if (! file_exists($standalonePath)) {
                 throw new RuntimeException('Could not find standalone purifier file');
             }
 
-            include_once $moduleConfig['standalone_path'];
+            include_once $standalonePath;
         }
 
-        $config = isset($moduleConfig['config']) ? $moduleConfig['config'] : [];
-        $definitions = isset($moduleConfig['definitions']) ? $moduleConfig['definitions'] : [];
-
-        $purifierConfig = self::createConfig($config, $definitions);
-
-        return $purifierConfig;
+        return self::createConfig(
+            $moduleConfig['config'] ?? [],
+            $moduleConfig['definitions'] ?? []
+        );
     }
 
     /**
-     * @param array $config
-     * @param array $definitions
-     *
+     * @param array<string, mixed> $config
+     * @param array<string, array<string, array<mixed>>> $definitions
      * @throws HTMLPurifier_Exception
-     *
-     * @return HTMLPurifier_Config
      */
-    public static function createConfig(array $config, array $definitions = [])
+    public static function createConfig(array $config, array $definitions = []): HTMLPurifier_Config
     {
-        if (!empty($config['definitions'])) {
+        if (! empty($config['definitions'])) {
             $definitions = $config['definitions'];
-            unset($config['definitions']);
         }
+        unset($config['definitions']);
 
         $purifierConfig = HTMLPurifier_Config::create($config);
 
         foreach ($definitions as $type => $methods) {
             $definition = $purifierConfig->getDefinition($type, true, true);
 
-            if (!$definition) {
-                // definition is cached, skip iteration
+            if (! $definition) {
+                // definition is already cached, nothing to customize
                 continue;
             }
 
             foreach ($methods as $method => $invocations) {
-                $invocations = self::convertSingleInvocationToArray($invocations);
-                foreach ($invocations as $args) {
-                    call_user_func_array([$definition, $method], $args);
+                foreach (self::normalizeInvocations($invocations) as $args) {
+                    $definition->$method(...array_values($args));
                 }
             }
         }
@@ -70,24 +68,21 @@ class HtmlPurifierConfigFactory
     }
 
     /**
-     * @param array $invocations
+     * Definitions may be written as a single invocation (['a', 'target', 'Enum#_blank'])
+     * or as a list of invocations ([['a', 'target', 'Text'], ['span', 'foo', 'Bool']]).
+     * Normalizes both forms into a list of argument arrays.
      *
-     * @return array[]
+     * @param array<mixed> $invocations
+     * @return array<array<mixed>>
      */
-    private static function convertSingleInvocationToArray(array $invocations)
+    private static function normalizeInvocations(array $invocations): array
     {
-        if (count($invocations) !== 3) {
-            return $invocations;
+        foreach ($invocations as $invocation) {
+            if (! is_array($invocation)) {
+                return [$invocations];
+            }
         }
 
-        $allArgumentsAreArray = array_reduce($invocations, function ($carry, $value) {
-            return is_array($value) && $carry;
-        }, true);
-
-        if ($allArgumentsAreArray) {
-            return $invocations;
-        }
-
-        return [$invocations];
+        return $invocations;
     }
 }
